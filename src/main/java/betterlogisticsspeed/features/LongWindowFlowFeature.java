@@ -1339,7 +1339,27 @@ public class LongWindowFlowFeature {
         private static boolean loggedFailure;
 
         static boolean hasOverlayUI() {
-            return resolveFromCore() != null || resolveFromSelf() != null;
+            if (resolveFromCore() != null) return true;
+            // A bundled OverlayUI copy (Neon's ocb sub-module) carries the same FQCN as the
+            // real MindustryX class, so a successful probe is not proof that an overlay
+            // manager actually came up this session.
+            return resolveFromSelf() != null && isBundledOverlayServing();
+        }
+
+        private static boolean isBundledOverlayServing() {
+            try {
+                Class<?> bridge = Class.forName(
+                    "overlaycompat.OverlayCompatBridgeMod",
+                    false,
+                    OverlayCompat.class.getClassLoader()
+                );
+                Object serving = bridge.getMethod("overlayServing").invoke(null);
+                return !(serving instanceof Boolean) || (Boolean) serving;
+            } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+                return true;
+            } catch (Throwable ignored) {
+                return true;
+            }
         }
 
         /**
@@ -1369,7 +1389,10 @@ public class LongWindowFlowFeature {
             try {
                 Class<?> overlayClass = resolveFromCore();
                 boolean fromCore = overlayClass != null;
-                if (overlayClass == null) overlayClass = resolveFromSelf();
+                if (overlayClass == null) {
+                    if (!isBundledOverlayServing()) return false;
+                    overlayClass = resolveFromSelf();
+                }
                 if (overlayClass == null) return false;
 
                 Object overlay = overlayClass.getField("INSTANCE").get(null);

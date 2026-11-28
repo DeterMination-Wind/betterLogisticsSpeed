@@ -8,11 +8,11 @@ betterLogisticsSpeed 是纯客户端信息增强模组：在原版物品流速�
 
 1. **只追加，不重写**：以"后置追加 UI"为主，不替换原版核心逻辑；建筑与物流行为不被修改，所有显示都是本地信息。
 2. **反射集中、统一容错**：对 Mindustry 内部字段与外部模组（MI2U、OverlayUI）的访问集中在功能类初始化方法中，统一 `try/catch Throwable`，失败时静默降级而不是崩溃。
-3. **无三方依赖**：编译期只依赖 Mindustry core（`compileOnly`），运行时零额外库；构建链不含 D8/dex 步骤。
+3. **无三方依赖**：编译期只依赖 Mindustry core（`compileOnly`），运行时零额外库；构建链用 D8 生成 `classes.dex`（`d8InputJar` → `dexAndroid`），使同一个 jar 在桌面与安卓都能加载。
 
 ## 入口与生命周期
 
-入口只有一个类 `betterlogisticsspeed.BetterLogisticsSpeedMod`（`mod.json` 的 `main` 与 `mainX` 同指，无需 X 变体）。真正的逻辑全部在 `features/LongWindowFlowFeature`（静态类）中，经事件驱动：
+入口只有一个类 `betterlogisticsspeed.BetterLogisticsSpeedMod`（`mod.json` 只声明 `main`，没有 `*ModX` 子类就不写 `mainX`，否则只会多一条 `uses mainX override` 日志）。真正的逻辑全部在 `features/LongWindowFlowFeature`（静态类）中，经事件驱动：
 
 1. **`init()`**：写入四个设置默认值（`Core.settings.defaults`）并 `refreshSettings()`，注册两条键位（`;` 标记、`'` 删除），挂接以下事件。
 2. **`ClientLoadEvent`**：重读设置、初始化 `PlacementFragment` 反射字段、探测 MI2U、重建物品图标缓存、清空追踪状态，并延迟 2 tick 首次尝试注册 OverlayUI 窗口；独立形态下在此注册设置分类（见下文"设置系统"）。
@@ -32,7 +32,7 @@ betterLogisticsSpeed 是纯客户端信息增强模组：在原版物品流速�
 | `TrackedItemModule` | `ItemModule` 包装器，替换建筑的 flow 模块；`add/handleFlow/undoFlow` 记账，`updateFlow` 时按间隔结算速率 |
 | `FlowSlot`（`DirectItemsSlot` / `FieldFlowSlot`）+ `FlowBinding` | 定位建筑上承载 flow 的字段（`build.items` 直取或反射遍历），装入包装器；`restore()` 还原 |
 | `MarkedNode` | 一个标记节点 = 建筑 + tracker + binding；最多 `maxMarkedNodes = 12` 个 |
-| `OverlayCompat` | 反射探测 `mindustryX.features.ui.OverlayUI`（核心优先解析，避免命中 Neon 打包的同名副本）并 `registerWindow` 注册 "betterLogisticsSpeed" 窗口；类来自游戏核心（真 MindustryX）时不调用 `init()`，由其自行管理窗口组 |
+| `OverlayCompat` | 反射探测 `mindustryX.features.ui.OverlayUI`（核心优先解析，避免命中 Neon 打包的同名副本；只有桥接副本且 `OverlayCompatBridgeMod.overlayServing()` 为真时才认它）并 `registerWindow` 注册 "betterLogisticsSpeed" 窗口；类来自游戏核心（真 MindustryX）时不调用 `init()`，由其自行管理窗口组 |
 
 两条采样路径：
 
@@ -72,8 +72,8 @@ public static boolean bekBundled = false;
 public static void bekBuildSettings(SettingsMenuDialog.SettingsTable table)
 ```
 
-- **独立运行**（`bekBundled == false`）：`ClientLoadEvent` 中自行 `ui.settings.addCategory("@settings.betterlogisticsspeed", ...)` 注册自己的设置分类；`mod.json` 声明 `softDependencies: ["overlay-compat-bridge"]`，vanilla 客户端安装该桥接模组后即可使用标记列表。OverlayUI 类核心优先解析：真 MindustryX 时取游戏核心的那份（不调用 `init()`），否则才回退到桥接副本并调用其 `init()`。
-- **并入 Neon 聚合**（`bekBundled == true`，由聚合入口置位）：跳过自建设置分类，由 Neon 的设置系统调用 `bekBuildSettings(...)` 把设置并入总页；`mod.json` 同时标记 `hidden: true`，不在模组列表中单独展示。MindustryX 环境下 OverlayUI 由 MDtX 直接提供（来自游戏核心，bls 只注册窗口、不调用 `init()`）；vanilla 下由 Neon 打包的桥接副本提供。
+- **独立运行**（`bekBundled == false`）：`ClientLoadEvent` 中自行 `ui.settings.addCategory("@settings.betterlogisticsspeed", ...)` 注册自己的设置分类；`mod.json` 声明 `softDependencies: ["overlay-compat-bridge"]`，vanilla 客户端安装该桥接模组后即可使用标记列表。OverlayUI 类核心优先解析：真 MindustryX 时取游戏核心的那份（不调用 `init()`），否则才回退到桥接副本，且先问 `OverlayCompatBridgeMod.overlayServing()`——桥接副本存在但没真正启动时按"不可用"处理，不再静默假注册，然后调用其 `init()`。
+- **并入 Neon 聚合**（`bekBundled == true`，由聚合入口置位）：跳过自建设置分类，由 Neon 的设置系统调用 `bekBuildSettings(...)` 把设置并入总页；`mod.json` 同时标记 `hidden: true`，不在模组列表中单独展示。Neon 通过 `LongWindowFlowFeature.configureOverlayUi(OverlayUiBridge)` 注入它统一管理的 Overlay 桥（原版 `ocb-enabled=false` 时为 `UNSUPPORTED`，设置页据此显示缺失提示）；MindustryX 环境下 OverlayUI 由 MDtX 直接提供（来自游戏核心，bls 只注册窗口、不调用 `init()`）。
 
 无论哪种形态，功能代码完全相同；差异只在设置入口的归属与 OverlayUI 的提供方。
 

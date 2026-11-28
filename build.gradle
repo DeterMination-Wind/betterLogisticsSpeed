@@ -16,6 +16,18 @@ repositories {
 }
 
 def mindustryVersion = (findProperty("mindustryVersion") ?: "v154.2").toString()
+def arcRedirectVersion = (findProperty("arcVersion") ?: "v155.4").toString()
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        // MindustryJitpack POMs reference Arc by raw commit hash (e.g. ec5df18e54), which
+        // JitPack does not reliably publish; redirect them to a published Arc tag.
+        if (details.requested.group == "com.github.Anuken.Arc" && !details.requested.version.startsWith("v")) {
+            details.useVersion(arcRedirectVersion)
+            details.because("Use published Arc tag artifacts for stable dependency resolution")
+        }
+    }
+}
 
 dependencies {
     compileOnly "com.github.Anuken.MindustryJitpack:core:$mindustryVersion"
@@ -28,9 +40,118 @@ tasks.withType(JavaCompile).configureEach {
     }
 }
 
+// ---- Android (D8) packaging -------------------------------------------------
+// Mindustry's Android build loads mods from classes.dex, not from .class files. A jar
+// that only carries .class files imports with ClassNotFoundException on Android, so the
+// installable artifact must contain a dexed copy of this mod's bytecode.
+def isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows")
+def skipDex = project.hasProperty("skipDex")
+
+def findD8 = {
+    def explicit = System.getenv("D8_PATH")
+    if (explicit) {
+        def f = new File(explicit)
+        if (f.exists()) return f
+    }
+
+    def sdkRoot = System.getenv("ANDROID_SDK_ROOT") ?: System.getenv("ANDROID_HOME")
+    if (sdkRoot) {
+        def buildToolsDir = new File(sdkRoot, "build-tools")
+        if (buildToolsDir.isDirectory()) {
+            def toolName = isWindows ? "d8.bat" : "d8"
+            def candidates = (buildToolsDir.listFiles() ?: [])
+                .findAll { it.isDirectory() }
+                .sort { a, b -> b.name <=> a.name }
+
+            for (def dir : candidates) {
+                def exe = new File(dir, toolName)
+                if (exe.exists()) return exe
+            }
+        }
+    }
+
+    if (isWindows) {
+        def workspaceRoot = rootDir.parentFile
+        def matches = (workspaceRoot.listFiles() ?: [])
+            .findAll { it.isDirectory() && it.name.startsWith("commandlinetools-win-") }
+            .sort { a, b -> b.name <=> a.name }
+
+        for (def dir : matches) {
+            def exe = new File(dir, "cmdline-tools/bin/d8.bat")
+            if (exe.exists()) return exe
+        }
+    }
+
+    return null
+}
+
+def androidDexOutDir = layout.buildDirectory.dir("d8").get().asFile
+
+tasks.register("d8InputJar", Jar) {
+    group = "build"
+    description = "Builds a jar used only as input for D8 (no dist side effects)."
+    dependsOn tasks.named("classes")
+    archiveFileName = "${project.name}-d8-input.jar"
+    destinationDirectory = layout.buildDirectory.dir("d8-input")
+    from(sourceSets.main.output)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+tasks.register("dexAndroid", Exec) {
+    group = "build"
+    description = "Compiles Java bytecode into classes.dex for Mindustry Android mod loading."
+    dependsOn tasks.named("d8InputJar")
+
+    doFirst {
+        if (skipDex) {
+            logger.lifecycle("skipDex set: classes.dex will NOT be produced, so the artifact only loads on desktop.")
+            throw new org.gradle.api.tasks.StopExecutionException()
+        }
+
+        delete(androidDexOutDir)
+        androidDexOutDir.mkdirs()
+
+        def d8 = findD8()
+        if (d8 == null) {
+            throw new GradleException("D8 not found. Set ANDROID_SDK_ROOT/ANDROID_HOME or D8_PATH (or keep commandlinetools-win-* in the workspace root on Windows), or pass -PskipDex for a desktop-only artifact.")
+        }
+
+        def programZip = tasks.named("d8InputJar").get().archiveFile.get().asFile
+
+        commandLine d8.absolutePath
+        args "--min-api", "14", "--release", "--output", androidDexOutDir.absolutePath
+
+        // Feed arc-core as a library classpath so D8 keeps interface default methods
+        // (e.g. InputProcessor) as real defaults; without it the interface is dexed as
+        // external and on-device calls such as touchDragged crash with AbstractMethodError.
+        def arcCoreLib = new File(rootDir, "tools/deps/arc-core.jar")
+        if (!arcCoreLib.exists()) {
+            arcCoreLib = new File(rootDir.parentFile, "Arc/arc-core/build/libs/arc-core-1.0.jar")
+        }
+        if (!arcCoreLib.exists()) {
+            arcCoreLib = configurations.compileClasspath.files.find { it.name.startsWith("arc-core") }
+        }
+        if (arcCoreLib != null && arcCoreLib.exists()) {
+            args "--lib", arcCoreLib.absolutePath
+        }
+
+        // Reference the game classes as a library classpath too, so desugaring can see the
+        // interfaces this mod implements instead of emitting "type not found" warnings.
+        configurations.compileClasspath.files.each { f ->
+            args "--classpath", f.absolutePath
+        }
+
+        args programZip.absolutePath
+    }
+}
+
 jar {
     archiveFileName = "betterLogisticsSpeed.jar"
+    dependsOn tasks.named("dexAndroid")
     from(sourceSets.main.output)
+    from(androidDexOutDir) {
+        include "classes.dex"
+    }
     from(projectDir) {
         include "mod.json"
     }

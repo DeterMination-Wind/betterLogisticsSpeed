@@ -25,14 +25,15 @@ betterLogisticsSpeed 的版本规则、本地构建步骤与 Release 资产安�
 ## 构建产物链
 
 ```text
-classes ──► jar ──► copyJarToDist     ──► dist/betterLogisticsSpeed.jar
-              │   copyJarToBuildDir  ──► ../构建/betterLogisticsSpeed/betterLogisticsSpeed-<version>.jar
-              └─► zipMod ──► copyZipToDist    ──► dist/betterLogisticsSpeed.zip
-                          copyZipToBuildDir ──► ../构建/betterLogisticsSpeed/betterLogisticsSpeed-<version>.zip
+classes ──► d8InputJar ──► dexAndroid ──► build/d8/classes.dex
+              └─────────────► jar ──► copyJarToDist     ──► dist/betterLogisticsSpeed.jar
+                                  │   copyJarToBuildDir  ──► ../构建/betterLogisticsSpeed/betterLogisticsSpeed-<version>.jar
+                                  └─► zipMod ──► copyZipToDist    ──► dist/betterLogisticsSpeed.zip
+                                              copyZipToBuildDir ──► ../构建/betterLogisticsSpeed/betterLogisticsSpeed-<version>.zip
 ```
 
 - `deploy` = `jar` + `zipMod`；四个 copy 任务是 finalizer，单跑 `jar` 也会触发对应复制。
-- jar 内容 = class 文件 + `mod.json`。构建链不含 D8/`classes.dex` 步骤；并入 Neon 发布时，dex 由 Neon 聚合打包管线负责。
+- jar 内容 = class 文件 + `classes.dex` + `mod.json`。D8 由 `dexAndroid` 生成（`--min-api 14 --release`，`--lib` arc-core）；缺 D8 时构建显式失败，`-PskipDex` 可跳过 dex（产物只能桌面加载）。安卓端只认 `classes.dex`，缺了会 `ClassNotFoundException`。
 - `dist/` 与 `../构建/betterLogisticsSpeed/` 是两个落点：前者是仓库内固定文件名的便捷产物，后者按版本号命名，用于工作区归档与发版上传。
 
 ## Release 资产安全规则

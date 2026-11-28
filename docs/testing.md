@@ -9,6 +9,7 @@ betterLogisticsSpeed 没有自动化测试：仓库无测试源码，`build.grad
 1. **加载与设置**
    - 模组正常加载，`设置 → 模组 → Better Logistics Speed` 打开且四个设置项齐全。
    - vanilla 且无 OverlayCompatBridge 时，设置页出现红色兼容提示（`bls.overlay.missing`）。
+   - vanilla 装了 OverlayCompatBridge 但 `ocb-enabled=false`（桥接副本没有真正启动）时，同样显示兼容提示，按 `;` 提示 Overlay 不可用而不是静默假注册。
 2. **悬停面板增强（原版路径）**
    - 悬停有物品流速的物流建筑，原版每秒流速行下方出现"滑动平均(10s)"行与物品图标。
    - "总吞吐"行随设置开关显示/隐藏；小数位数设置（1–2）生效。

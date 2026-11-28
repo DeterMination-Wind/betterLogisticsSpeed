@@ -30,7 +30,9 @@
 
 | 任务 | 产物 | 说明 |
 | --- | --- | --- |
-| `jar` | `build/libs/betterLogisticsSpeed.jar` → 复制到 `dist/betterLogisticsSpeed.jar`、`../构建/betterLogisticsSpeed/betterLogisticsSpeed-<version>.jar` | class 文件 + `mod.json`，无 dex 步骤 |
+| `d8InputJar` | `build/d8-input/betterLogisticsSpeed-d8-input.jar` | 只给 D8 当输入的中间包，不进 dist |
+| `dexAndroid` | `build/d8/classes.dex` | D8 把字节码转成安卓 dex；缺 D8 时失败，`-PskipDex` 可跳过 |
+| `jar` | `build/libs/betterLogisticsSpeed.jar` → 复制到 `dist/betterLogisticsSpeed.jar`、`../构建/betterLogisticsSpeed/betterLogisticsSpeed-<version>.jar` | class 文件 + `classes.dex` + `mod.json` |
 | `zipMod` | 同上，名为 `betterLogisticsSpeed.zip` | 与 jar 内容一致 |
 
 仓库没有自定义测试任务，`test` 只是 Java 插件的默认空任务（无测试源码）。验证以 `classes` 编译 + 实机手测为主，见[测试指南](testing.md)。

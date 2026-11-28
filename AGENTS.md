@@ -53,7 +53,8 @@
 - 主类提供 `public static boolean bekBundled` 与 `public static void bekBuildSettings(SettingsMenuDialog.SettingsTable)`；重构不得移除或改名这两个成员。
 - 独立态（`bekBundled == false`）：`ClientLoadEvent` 中自行 `ui.settings.addCategory(...)` 注册设置分类；vanilla 客户端依赖 `softDependencies` 声明的 `overlay-compat-bridge` 提供 OverlayUI。
 - 聚合态（`bekBundled == true`，由 Neon 置位）：跳过自建设置分类，设置由 Neon 总入口调用 `bekBuildSettings(...)` 接管；`mod.json` 标记 `hidden: true`，不在模组列表单独展示。
-- 并入 Neon 发布时的 `classes.dex` 打包由 Neon 侧聚合管线负责，本仓库构建链不含 D8。
+- 本仓库自带的 D8 管线（`d8InputJar` → `dexAndroid`）保证独立包也含 `classes.dex`；Neon 聚合侧的 dex 仍由 Neon 自己的打包管线负责。
+- Neon 侧的 `features/LongWindowFlowFeature.java` 额外注入 `mdtxcompat.OverlayUiBridge`（`configureOverlayUi(...)`）；本仓库没有 `mdtxcompat`，同步时只回传 `OverlayCompat` 那部分修复，别把注入代码抄进来（Neon 已用 `tools/submods.json` 的 `preserveJavaFiles` 保护该文件）。
 
 ## 构建/发布规范
 
